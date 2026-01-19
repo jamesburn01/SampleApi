@@ -7,13 +7,14 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Services
 builder.Services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
+builder.Services.AddHttpClient<IWeatherService,WeatherService>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new OpenApiInfo
+    c.SwaggerDoc("extra", new OpenApiInfo
     {
-        Title = "Sample API ☕",
-        Version = "v1"
+        Title = "Sample API",
+        Version = "extra"
     });
 });
 
@@ -23,28 +24,40 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(c => {  c.SwaggerEndpoint("/swagger/extra/swagger.json", "Sample API extra"); });
 }
 
 int brewCallCount = 0;
 
-app.MapGet("/brew-coffee", (IDateTimeProvider clock) =>
+app.MapGet("/brew-coffee", async (string? city, IWeatherService weather, IDateTimeProvider clock) =>
 {
     var now = clock.Now;
 
-    if (now.Month == 4 && now.Day == 1)
-        return Results.StatusCode(418);
+    // Default city if none provided
+    var cityName = string.IsNullOrWhiteSpace(city) ? "London" : city;
 
-    var callNumber = Interlocked.Increment(ref brewCallCount);
+    string message = "Your piping hot coffee is ready";
 
-    if (callNumber % 5 == 0)
-        return Results.StatusCode(503);
-
-    return Results.Ok(new
+    try
     {
-        message = "Your piping hot coffee is ready",
-        prepared = now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture)
-    });
+        double temp = await weather.GetCurrentTemperatureCelsiusAsync(cityName);
+        if (temp > 30)
+        {
+            message = "Your refreshing iced coffee is ready";
+        }
+    }
+    catch
+    {
+        message = "failed";
+    }
+
+    var response = new
+    {
+        message,
+        prepared = now.ToString("yyyy-MM-ddTHH:mm:sszzz")
+    };
+
+    return Results.Ok(response);
 });
 
 app.Run();
